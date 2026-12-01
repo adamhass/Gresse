@@ -250,3 +250,34 @@ The examples directory contains two examples:
 2. bench_function: A simple, static CRDT used for benchmarking.
 
 The `dots.rs` file contains some additional structures we provide for implementing *causal CRDTs*.
+
+## Optional HTTP handler timing
+
+`--features http-timing` exposes `gresse::http_timing` callbacks for local
+performance diagnostics. The feature is off by default. Applications install a
+monotonic nanosecond clock (`fn() -> u64`) and a nonblocking, non-panicking sink
+(`fn(Record)`), then explicitly call `enable()` after warm-up drains. Gresse does
+not allocate a recorder, perform per-request logging, or change HTTP payloads.
+A span lives in its async handler, so it remains valid across Tokio worker moves.
+
+Query records contain handler entry, body collected, request decoded, read-lock
+requested/acquired, query returned, encoding started/completed and response ready.
+The response-ready timestamp precedes Hyper's actual socket write. HTTP header
+parsing and scheduling before handler entry, and transport/client work after
+handler return, are outside these spans. Mutation handlers are identified but
+have no query read-lock timestamps. `complete` means a response was constructed,
+not that the application's response indicates success. Decode errors and dropped
+handler futures publish incomplete records; unset boundaries remain zero.
+
+Call `disable()` to close admission atomically, then wait for `in_flight() == 0`
+with an application-defined timeout before reading/exporting the sink. Spans
+remain in flight until their callback finishes, including serialization after
+the CRDT lock is released. Runtime enable/disable does not reset application
+buffers; capacity, overflow, matching and validity remain the sink's responsibility.
+
+The local test verifies lock waiting against a deliberately held writer, response
+correctness, disabled capture, malformed requests and incomplete-span publication:
+
+```sh
+cargo test --locked --offline --lib --features http-timing http_timing
+```

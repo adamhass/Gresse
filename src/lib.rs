@@ -2,6 +2,8 @@ pub mod crdt;
 pub mod db;
 pub mod dots;
 pub mod http_client;
+#[cfg(feature = "http-timing")]
+pub mod http_timing;
 pub(crate) mod http_server;
 pub(crate) mod journal;
 pub mod logging;
