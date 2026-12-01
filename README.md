@@ -259,6 +259,11 @@ monotonic nanosecond clock (`fn() -> u64`) and a nonblocking, non-panicking sink
 (`fn(Record)`), then explicitly call `enable()` after warm-up drains. Gresse does
 not allocate a recorder, perform per-request logging, or change HTTP payloads.
 A span lives in its async handler, so it remains valid across Tokio worker moves.
+Compatible comparison servers can use the public `Span`/`Boundary` API with the
+same clock, sink and gate. Move the span into dispatched work and return it to
+the handler before encoding; call `complete()` after constructing the response.
+Dropping a span publishes an incomplete record. Lock boundaries should bracket
+the actual lock call in the worker, so blocking-pool queueing is not lock wait.
 
 Query records contain handler entry, body collected, request decoded, read-lock
 requested/acquired, query returned, encoding started/completed and response ready.
@@ -276,7 +281,8 @@ the CRDT lock is released. Runtime enable/disable does not reset application
 buffers; capacity, overflow, matching and validity remain the sink's responsibility.
 
 The local test verifies lock waiting against a deliberately held writer, response
-correctness, disabled capture, malformed requests and incomplete-span publication:
+correctness, disabled capture, malformed requests, incomplete-span publication,
+and spans moved through another thread while admission closes:
 
 ```sh
 cargo test --locked --offline --lib --features http-timing http_timing

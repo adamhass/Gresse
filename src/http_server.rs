@@ -316,6 +316,34 @@ mod timing_tests {
         http_timing::disable();
         assert_eq!(http_timing::in_flight(), 0);
         assert!(!RECORDS.lock().unwrap().last().unwrap().complete);
+        // A comparison server can move one public span through a blocking
+        // worker and back. Closing admission must still wait for its response.
+        http_timing::enable().unwrap();
+        let mut span = http_timing::Span::start();
+        span.kind(1);
+        span.stamp(http_timing::Boundary::BodyDone);
+        span.stamp(http_timing::Boundary::DecodeDone);
+        let mut span = std::thread::spawn(move || {
+            span.stamp(http_timing::Boundary::LockStart);
+            span.stamp(http_timing::Boundary::LockAcquired);
+            span.stamp(http_timing::Boundary::QueryDone);
+            span
+        }).join().unwrap();
+        http_timing::disable();
+        assert_eq!(http_timing::in_flight(), 1);
+        span.stamp(http_timing::Boundary::EncodeStart);
+        span.stamp(http_timing::Boundary::EncodeDone);
+        span.complete();
+        assert_eq!(http_timing::in_flight(), 0);
+        let records = RECORDS.lock().unwrap();
+        let r = records.last().unwrap();
+        assert!(r.complete);
+        assert_eq!(r.kind, 1);
+        assert!([r.handler_start_ns, r.body_done_ns, r.decode_done_ns,
+            r.lock_start_ns, r.lock_acquired_ns, r.query_done_ns,
+            r.encode_start_ns, r.encode_done_ns, r.handler_end_ns]
+            .windows(2).all(|p| p[0] <= p[1]));
+        drop(records);
         stop.send(()).unwrap();
         task.await.unwrap();
         connection.abort();

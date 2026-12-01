@@ -59,7 +59,8 @@ fn enter(gate: &AtomicUsize) -> bool {
     .is_ok()
 }
 
-pub(crate) enum Boundary {
+/// Boundaries shared by the Gresse handler and compatible comparison servers.
+pub enum Boundary {
     BodyDone,
     DecodeDone,
     LockStart,
@@ -68,16 +69,19 @@ pub(crate) enum Boundary {
     EncodeStart,
     EncodeDone,
 }
-pub(crate) struct Span(Option<Record>);
+/// One handler's timing state. Move it with dispatched work and return it to
+/// the handler; dropping it early publishes an incomplete record. The clock
+/// must share one monotonic domain across all threads. The sink must not panic.
+pub struct Span(Option<Record>);
 impl Span {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         Self(enter(&GATE).then(|| Record {
             handler_start_ns: (OBSERVER.get().unwrap().clock)(),
             ..Record::default()
         }))
     }
     #[inline]
-    pub(crate) fn stamp(&mut self, boundary: Boundary) {
+    pub fn stamp(&mut self, boundary: Boundary) {
         if let Some(record) = &mut self.0 {
             let now = (OBSERVER.get().unwrap().clock)();
             match boundary {
@@ -91,12 +95,12 @@ impl Span {
             }
         }
     }
-    pub(crate) fn kind(&mut self, kind: u8) {
+    pub fn kind(&mut self, kind: u8) {
         if let Some(record) = &mut self.0 {
             record.kind = kind;
         }
     }
-    pub(crate) fn complete(mut self) {
+    pub fn complete(mut self) {
         if let Some(record) = &mut self.0 {
             record.handler_end_ns = (OBSERVER.get().unwrap().clock)();
             record.complete = true;
